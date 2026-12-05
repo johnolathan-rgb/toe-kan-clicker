@@ -49,3 +49,28 @@ steamcmd +login YOUR_STEAMWORKS_USER +run_app_build /home/johnathan/Desktop/gptc
 7. In the Steam client, open the game properties, choose the `alpha` beta branch, then install/play.
 
 Do not commit real Steamworks credentials. Prefer typing the password/Steam Guard code interactively instead of putting them in scripts.
+
+## Night Garden (0.1.0-alpha.2)
+
+Use the **codex/toekan-night-garden** branch. For the built Apple Silicon app:
+
+```sh
+open "dist/mac-arm64/Toe-Kan Clicker.app"
+```
+
+For development, run `npm ci` once and `npm start`. To play in a browser,
+run `npm run serve` then open http://127.0.0.1:5177. Browser and desktop
+saves remain local to their respective profiles; use Settings → Export/Import
+to move a slot between them. Back up the old slot before first use if you
+also intend to play it in an older build.
+
+- Gather: click the glade or press Space. F focuses the farm; Tab follows the
+  normal focus order. Use Settings for save management, sound and reduced motion.
+- `npm run check` checks source syntax; `npm test` runs the Node suite.
+- Run `npx playwright install chromium` once, then `npm run test:browser`.
+  Set `TOEKAN_SCREENSHOTS=1` to save the desktop and mobile screenshots.
+- Build: `npm run dist:mac`. For local testing, apply an ad-hoc signature with
+  `codesign --force --deep --sign - "dist/mac-arm64/Toe-Kan Clicker.app"`
+  and verify it with `codesign --verify --deep --strict "dist/mac-arm64/Toe-Kan Clicker.app"`.
+  Run `node scripts/smoke-mac.cjs` to launch the packaged app with a disposable save profile.
+- [Changelog](CHANGELOG.md)

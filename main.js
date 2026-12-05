@@ -1,12 +1,14 @@
 const { app, BrowserWindow, Menu, ipcMain } = require('electron');
 const path = require('path');
+const smokeProfile = process.env.TOEKAN_SMOKE_PROFILE;
+if (smokeProfile && path.isAbsolute(smokeProfile)) app.setPath('userData', smokeProfile);
 
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
-    minWidth: 960,
-    minHeight: 640,
+    minWidth: 720,
+    minHeight: 560,
     backgroundColor: '#0a0a1a',
     title: 'Toe-Kan Clicker',
     show: false,
