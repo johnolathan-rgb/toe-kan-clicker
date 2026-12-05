@@ -59,6 +59,10 @@ test('v2 save unlocks worlds and offline grant is not repeated on re-opening',as
   expect(first.toes).toBeLessThan(3800);
   await page.getByRole('button',{name:'Worlds',exact:true}).click();
   await expect(page.locator('#dialog-body .ng-dialog-row')).toHaveCount(6);
+  const locked = page.locator('.ng-dialog-row').filter({hasText:'Crown Canopy'}).getByRole('button',{name:'Travel'});
+  await expect(locked).toBeDisabled();
+  await page.evaluate(() => selectGameLevel('canopy'));
+  await expect(page.locator('#game-level-status')).toContainText('Starter Garden');
   await page.locator('.ng-dialog-row').filter({hasText:'Aurora Peak'}).getByRole('button',{name:'Travel'}).click();
   await expect(page.locator('#game-level-status')).toContainText('Aurora Peak');
   await page.getByRole('button',{name:'Settings',exact:true}).click();
@@ -70,23 +74,78 @@ test('v2 save unlocks worlds and offline grant is not repeated on re-opening',as
   clean();
 });
 test('prestige confirms the reset, pays once, and unlocks research',async({page})=>{
-  const clean=await open(page,seed({toes:1000000,lifetimeToes:1000000}));
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  await page.clock.setFixedTime(now);
+  const clean=await open(page,seed({toes:1000000,lifetimeToes:1000000,lastAccruedAt:now}));
   await page.getByRole('button',{name:'Continue Slot 1'}).click();
   await page.getByRole('button',{name:'Research',exact:true}).click();
   const dialog = page.getByRole('dialog');
   page.once('dialog',p=>p.dismiss());
   await dialog.getByRole('button',{name:'Prestige',exact:true}).click();
-  expect((await state(page)).goldenFeathers).toBe(0);
+  expect(await page.evaluate(() => ({
+    toes: save.toes, chicken: save.farms.chicken, feathers: save.goldenFeathers, prestiges: save.totalPrestiges,
+  }))).toEqual({toes:1000000,chicken:1,feathers:0,prestiges:0});
   page.once('dialog',p=>p.accept());
   await dialog.getByRole('button',{name:'Prestige',exact:true}).click();
   await expect(dialog.getByRole('button',{name:'Prestige',exact:true})).toBeDisabled();
-  expect((await state(page)).goldenFeathers).toBe(1);
-  expect((await state(page)).farms.chicken).toBe(0);
+  expect(await state(page)).toMatchObject({toes:0,goldenFeathers:1,totalFeathers:1,totalPrestiges:1,farms:{chicken:0}});
   await dialog.locator('.ng-dialog-row').filter({hasText:'Bright Beak'}).getByRole('button',{name:'Buy · 1',exact:true}).click();
   expect((await state(page)).totalFeathers).toBe(1);
   expect((await state(page)).goldenFeathers).toBe(0);
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
+  clean();
+});
+test('hiding and resuming grants half-rate income once, including after reload',async({page})=>{
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  await page.clock.install({time:now-1000});
+  await page.clock.pauseAt(now);
+  const clean = await open(page,seed({lastAccruedAt:now}));
+  await page.getByRole('button',{name:'Continue Slot 1'}).click();
+  await expect(page.locator('#per-sec')).toHaveText('2 /sec');
+
+  // Deliver the browser lifecycle event explicitly since headless tabs may stay visible.
+  const setHidden = hidden => page.evaluate(value => {
+    Object.defineProperty(document,'hidden',{value,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  await setHidden(true);
+  await page.clock.fastForward(30000);
+  expect(await page.evaluate(() => save.toes)).toBe(100);
+
+  await setHidden(false);
+  await expect(page.locator('#toe-count')).toHaveText('130');
+  expect(await state(page)).toMatchObject({toes:130,lastAccruedAt:now+30000});
+  await page.reload();
+  await page.getByRole('button',{name:'Continue Slot 1'}).click();
+  await expect(page.locator('#toe-count')).toHaveText('130');
+  expect(await state(page)).toMatchObject({toes:130,lastAccruedAt:now+30000});
+  clean();
+});
+test('ascension spends exactly ten feathers, rounds down retained farms and boosts production',async({page})=>{
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  await page.clock.setFixedTime(now);
+  const clean = await open(page,seed({
+    lastAccruedAt:now,toes:2500,farms:{chicken:9,cow:7,crop:3},
+    goldenFeathers:10,totalFeathers:10,totalPrestiges:1,
+  }));
+  await page.getByRole('button',{name:'Continue Slot 1'}).click();
+  const before = await state(page);
+  await page.getByRole('button',{name:'Research',exact:true}).click();
+  const ascend = page.getByRole('dialog').getByRole('button',{name:'Ascend',exact:true});
+  page.once('dialog',dialog=>dialog.accept());
+  await ascend.click();
+  await expect(ascend).toBeDisabled();
+
+  const after = await state(page);
+  expect(after).toMatchObject({toes:0,goldenFeathers:0,totalFeathers:10,totalPrestiges:1,ascensionLevel:1});
+  expect(Object.entries(after.farms).filter(([,count])=>count>0)).toEqual([['chicken',2],['cow',1]]);
+  expect(after.mult).toBeCloseTo(before.mult*1.5);
+  await page.reload();
+  await page.getByRole('button',{name:'Continue Slot 1'}).click();
+  expect(await state(page)).toMatchObject({
+    goldenFeathers:0,ascensionLevel:1,farms:after.farms,mult:after.mult,
+  });
   clean();
 });
 test('mobile uses natural Tab, exposes farm controls, and has no horizontal overflow',async({page}, info)=>{
